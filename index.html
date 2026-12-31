@@ -1,0 +1,575 @@
+
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>🐔 咕咕雞大冒險</title>
+
+<style>
+* { box-sizing:border-box; }
+
+body {
+  margin:0;
+  min-height:100vh;
+  background:#171923;
+  color:white;
+  font-family:monospace;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  text-align:center;
+}
+
+.game {
+  width:95%;
+  max-width:850px;
+}
+
+h1 { color:#ffe66d; }
+
+.score {
+  display:flex;
+  justify-content:space-between;
+  color:#7cffb2;
+  margin:15px 0;
+  font-size:18px;
+}
+
+canvas {
+  width:100%;
+  border:4px solid #ffe66d;
+  border-radius:10px;
+  image-rendering:pixelated;
+  touch-action:none;
+}
+
+.controls {
+  display:flex;
+  justify-content:center;
+  flex-wrap:wrap;
+  gap:10px;
+  margin:15px;
+}
+
+button {
+  padding:12px 18px;
+  background:#ffe66d;
+  color:#171923;
+  border:2px solid #171923;
+  border-radius:8px;
+  font-weight:bold;
+  cursor:pointer;
+  font-family:monospace;
+}
+
+#musicBtn { background:#a78bfa; }
+
+</style>
+</head>
+
+<body>
+
+<div class="game">
+
+<h1>🐔 咕咕雞大冒險</h1>
+<p>躲避稻草堆，挑戰最高分！</p>
+
+<div class="score">
+<span>SCORE: <span id="score">0</span></span>
+<span>BEST: <span id="best">0</span></span>
+</div>
+
+<canvas id="game" width="800" height="300"></canvas>
+
+<div class="controls">
+<button id="startBtn">開始遊戲</button>
+<button id="jumpBtn">🐔 跳躍</button>
+<button id="duckBtn">🌾 蹲下</button>
+<button id="musicBtn">🎵 開啟音樂</button>
+</div>
+
+<p>SPACE / ↑ 跳躍　↓ 蹲下</p>
+
+</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+const scoreText=document.getElementById("score");
+const bestText=document.getElementById("best");
+
+let player;
+let hay=[];
+let monsters=[];
+
+let score=0;
+let best=Number(localStorage.getItem("chickenBest"))||0;
+let frame=0;
+let speed=5;
+let running=false;
+let gameOver=false;
+let ducking=false;
+
+let nextMonster=400;
+let nextRainbow=500;
+let rainbowUntil=0;
+let danceUntil=0;
+
+let audio=null;
+let music=false;
+let musicTimer=null;
+let musicIndex=0;
+
+const melody=[
+659,622,659,622,659,494,587,523,
+440,262,330,440,494,330,415,494,
+523,330,659,622,659,622,659,494,
+587,523
+];
+
+bestText.textContent=best;
+
+// 音效
+function tone(freq,duration=0.15){
+ if(!audio)return;
+
+ const osc=audio.createOscillator();
+ const gain=audio.createGain();
+
+ osc.type="square";
+ osc.frequency.value=freq;
+
+ gain.gain.setValueAtTime(.07,audio.currentTime);
+ gain.gain.exponentialRampToValueAtTime(
+  .001,audio.currentTime+duration
+ );
+
+ osc.connect(gain);
+ gain.connect(audio.destination);
+
+ osc.start();
+ osc.stop(audio.currentTime+duration);
+}
+
+// 語音
+function speak(word){
+ if(!("speechSynthesis" in window))return;
+
+ speechSynthesis.cancel();
+
+ const u=new SpeechSynthesisUtterance(word);
+ u.lang="zh-TW";
+ u.rate=1.1;
+ u.pitch=1.4;
+
+ speechSynthesis.speak(u);
+}
+
+// 音樂
+function playMusic(){
+ clearInterval(musicTimer);
+
+ musicTimer=setInterval(()=>{
+  if(!music||!running)return;
+
+  tone(melody[musicIndex],.18);
+  musicIndex=(musicIndex+1)%melody.length;
+
+ },230);
+}
+
+document.getElementById("musicBtn").onclick=async()=>{
+ if(!audio)audio=new AudioContext();
+
+ await audio.resume();
+
+ music=!music;
+
+ document.getElementById("musicBtn").textContent=
+ music?"🔇 關閉音樂":"🎵 開啟音樂";
+
+ if(music)playMusic();
+ else clearInterval(musicTimer);
+};
+
+// 初始化
+function reset(){
+ player={
+  x:90,y:210,width:42,height:40,
+  velocity:0,jumping:false
+ };
+
+ hay=[];
+ monsters=[];
+
+ score=0;
+ speed=5;
+ frame=0;
+
+ nextMonster=400;
+ nextRainbow=500;
+ rainbowUntil=0;
+ danceUntil=0;
+
+ ducking=false;
+ running=true;
+ gameOver=false;
+
+ scoreText.textContent=0;
+
+ if(music)playMusic();
+}
+
+// 跳躍
+function jump(){
+ if(!running){
+  if(gameOver)reset();
+  return;
+ }
+
+ if(!player.jumping){
+  player.velocity=-13;
+  player.jumping=true;
+  ducking=false;
+  speak("姑姑");
+ }
+}
+
+// 蹲下
+function duck(){
+ if(!running||player.jumping)return;
+
+ ducking=true;
+ speak("嘎嘎");
+}
+
+// 雞
+function drawChicken(){
+ const x=player.x;
+ let y=player.y;
+
+ const dancing=!running||frame<danceUntil;
+
+ let bounce=dancing?Math.sin(frame*.3)*7:
+ Math.sin(frame*.2)*2;
+
+ y+=bounce;
+
+ if(ducking)y+=13;
+
+ // 身體
+ ctx.fillStyle="#fff4cf";
+ ctx.fillRect(x+5,y+12,35,25);
+ ctx.fillRect(x+10,y+5,27,30);
+
+ // 頭
+ ctx.fillRect(x+23,y-3,23,22);
+
+ // 雞冠
+ ctx.fillStyle="#ed4545";
+ ctx.fillRect(x+28,y-10,7,8);
+ ctx.fillRect(x+36,y-13,7,10);
+
+ // 嘴
+ ctx.fillStyle="#ff9f1c";
+ ctx.fillRect(x+44,y+6,10,7);
+
+ // 眼睛
+ ctx.fillStyle="#222";
+ ctx.fillRect(x+39,y+2,4,4);
+
+ // 翅膀
+ ctx.fillStyle="#e6d9b8";
+ ctx.fillRect(x+12,y+17,16,10);
+
+ // 腳
+ if(!ducking){
+  ctx.fillStyle="#f28c28";
+  let leg=dancing?Math.sin(frame*.4)*7:Math.sin(frame*.2)*3;
+
+  ctx.fillRect(x+12,y+36,5,9+leg);
+  ctx.fillRect(x+30,y+36,5,9-leg);
+ }
+
+ if(dancing){
+  ctx.fillStyle="#ff4dcb";
+  ctx.font="20px monospace";
+  ctx.fillText("♪",x+5,y-15);
+  ctx.fillText("♫",x+43,y-20);
+ }
+}
+
+// 稻草堆
+function createHay(){
+ hay.push({x:800,y:220,width:38,height:30});
+}
+
+function drawHay(){
+ hay.forEach(h=>{
+  ctx.fillStyle="#d69b27";
+  ctx.fillRect(h.x,h.y+8,38,22);
+
+  ctx.fillStyle="#f5cf58";
+  ctx.fillRect(h.x+4,h.y+2,30,20);
+
+  ctx.fillStyle="#fff0a0";
+  ctx.fillRect(h.x+10,h.y+5,4,17);
+  ctx.fillRect(h.x+22,h.y+4,4,18);
+ });
+}
+
+// 飛行怪物
+function createMonster(){
+ monsters.push({
+  x:800,y:160,width:38,height:25,
+  wave:Math.random()*10
+ });
+}
+
+function drawMonsters(){
+ monsters.forEach(m=>{
+  let y=m.y+Math.sin(frame*.08+m.wave)*12;
+
+  ctx.fillStyle="#8b5cf6";
+  ctx.fillRect(m.x+5,y+5,28,17);
+  ctx.fillRect(m.x,y,10,10);
+  ctx.fillRect(m.x+28,y,10,10);
+
+  ctx.fillStyle="white";
+  ctx.fillRect(m.x+11,y+10,5,5);
+  ctx.fillRect(m.x+24,y+10,5,5);
+
+  ctx.fillStyle="#ff4d6d";
+  ctx.fillRect(m.x+17,y+19,5,5);
+ });
+}
+
+// 彩虹
+function drawRainbow(){
+ if(frame>=rainbowUntil)return;
+
+ const x=canvas.width-((rainbowUntil-frame)*3);
+
+ const colors=[
+  "#ff4d4d","#ffae42","#ffe66d",
+  "#5dd55d","#48a9ff","#9b5de5"
+ ];
+
+ colors.forEach((c,i)=>{
+  ctx.strokeStyle=c;
+  ctx.lineWidth=5;
+  ctx.beginPath();
+  ctx.arc(x,115,65+i*7,Math.PI,Math.PI*2);
+  ctx.stroke();
+ });
+}
+
+// 背景
+function drawBackground(){
+ const night=Math.floor(frame/900)%2===1;
+
+ ctx.fillStyle=night?"#182447":"#8ed6ff";
+ ctx.fillRect(0,0,800,300);
+
+ if(night){
+  ctx.fillStyle="#fff3b0";
+  ctx.beginPath();
+  ctx.arc(690,55,20,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.fillStyle="#182447";
+  ctx.beginPath();
+  ctx.arc(700,48,19,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.fillStyle="white";
+
+  for(let i=0;i<25;i++){
+   ctx.fillRect((i*97+20)%800,(i*43+15)%120,3,3);
+  }
+
+ }else{
+  ctx.fillStyle="#ffdb58";
+  ctx.fillRect(680,30,35,35);
+
+  ctx.fillStyle="white";
+  ctx.fillRect(120,60,45,15);
+  ctx.fillRect(140,45,30,15);
+  ctx.fillRect(480,90,45,15);
+ }
+
+ ctx.fillStyle=night?"#244d36":"#70c75b";
+ ctx.fillRect(0,250,800,50);
+
+ ctx.fillStyle=night?"#3a7750":"#398c43";
+
+ for(let i=0;i<30;i++){
+  let x=(i*35-frame*speed*.5)%800;
+  if(x<0)x+=800;
+  ctx.fillRect(x,260,12,3);
+ }
+}
+
+// 碰撞
+function collision(a,b){
+ const ax=a.x+5;
+ const ay=a.y+(ducking?15:5);
+ const aw=a.width-10;
+ const ah=ducking?25:a.height-5;
+
+ return ax<b.x+b.width&&
+ ax+aw>b.x&&
+ ay<b.y+b.height&&
+ ay+ah>b.y;
+}
+
+// 更新
+function update(){
+ if(!running)return;
+
+ frame++;
+
+ player.velocity+=.6;
+ player.y+=player.velocity;
+
+ if(player.y>=210){
+  player.y=210;
+  player.velocity=0;
+  player.jumping=false;
+ }
+
+ if(frame%Math.max(48,95-Math.floor(speed*4))===0){
+  createHay();
+ }
+
+ hay.forEach(h=>{
+  h.x-=speed;
+  if(collision(player,h))endGame();
+ });
+
+ hay=hay.filter(h=>h.x+h.width>0);
+
+ let points=Math.floor(score/5);
+
+ if(points>=nextMonster){
+  createMonster();
+  nextMonster+=250;
+ }
+
+ monsters.forEach(m=>{
+  m.x-=speed+1;
+  let fy=m.y+Math.sin(frame*.08+m.wave)*12;
+
+  if(collision(player,{...m,y:fy}))endGame();
+ });
+
+ monsters=monsters.filter(m=>m.x+m.width>0);
+
+ score++;
+ points=Math.floor(score/5);
+ scoreText.textContent=points;
+
+ if(points>=nextRainbow){
+  rainbowUntil=frame+300;
+  danceUntil=frame+300;
+  nextRainbow+=500;
+ }
+
+ speed+=.001;
+
+ if(points>best){
+  best=points;
+  bestText.textContent=best;
+  localStorage.setItem("chickenBest",best);
+ }
+}
+
+// 結束
+function endGame(){
+ if(!running)return;
+
+ running=false;
+ gameOver=true;
+
+ clearInterval(musicTimer);
+ tone(180,.4);
+}
+
+// 繪製
+function draw(){
+ drawBackground();
+ drawRainbow();
+ drawHay();
+ drawMonsters();
+ drawChicken();
+
+ ctx.fillStyle="white";
+ ctx.fillRect(0,248,800,3);
+
+ if(!running){
+  ctx.fillStyle=gameOver?"#ff5757":"#263238";
+  ctx.textAlign="center";
+  ctx.font="bold 30px monospace";
+
+  ctx.fillText(gameOver?"GAME OVER!":"CHICKEN RUN!",400,115);
+
+  ctx.font="17px monospace";
+  ctx.fillText(
+   gameOver?"按開始遊戲重新挑戰":"雞雞正在跳舞！",
+   400,150
+  );
+ }
+
+ ctx.textAlign="left";
+}
+
+// 鍵盤
+document.addEventListener("keydown",e=>{
+ if(e.code==="Space"||e.code==="ArrowUp"){
+  e.preventDefault();
+  if(!e.repeat)jump();
+ }
+
+ if(e.code==="ArrowDown"){
+  e.preventDefault();
+  if(!e.repeat)duck();
+ }
+});
+
+document.addEventListener("keyup",e=>{
+ if(e.code==="ArrowDown")ducking=false;
+});
+
+// 按鈕
+document.getElementById("jumpBtn").onclick=jump;
+document.getElementById("duckBtn").onpointerdown=duck;
+
+document.getElementById("duckBtn").onpointerup=()=>{
+ ducking=false;
+};
+
+document.getElementById("duckBtn").onpointerleave=()=>{
+ ducking=false;
+};
+
+document.getElementById("startBtn").onclick=reset;
+
+// 初始畫面
+player={
+ x:90,y:210,width:42,height:40,
+ velocity:0,jumping:false
+};
+
+function loop(){
+ update();
+ draw();
+ requestAnimationFrame(loop);
+}
+
+loop();
+
+</script>
+</body>
+</html>
