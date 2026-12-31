@@ -10,13 +10,16 @@
 body{
  margin:0;min-height:100vh;
  display:flex;justify-content:center;align-items:center;
- background:#171923;color:white;font-family:monospace;
- text-align:center
+ background:#171923;color:white;
+ font-family:monospace;text-align:center
 }
 .game{width:95%;max-width:850px}
 h1{color:#ffe66d}
-.score{display:flex;justify-content:space-between;
- margin:15px 0;color:#7cffb2;font-size:18px}
+.score{
+ display:flex;justify-content:space-between;
+ margin:15px 0;color:#7cffb2;font-size:18px
+}
+#difficultyText{color:#ffe66d;margin-bottom:10px}
 canvas{
  width:100%;border:4px solid #ffe66d;
  border-radius:10px;image-rendering:pixelated;
@@ -48,6 +51,8 @@ button{
 <span>BEST: <span id="best">0</span></span>
 </div>
 
+<div id="difficultyText">難度：簡單</div>
+
 <canvas id="game" width="800" height="300"></canvas>
 
 <div class="controls">
@@ -58,8 +63,8 @@ button{
 </div>
 
 <p class="hint">
-點按跳低一點，長按跳高一點<br>
-空中按住蹲下可以加速落地
+點按低跳｜長按高跳｜空中蹲下快速下降<br>
+SPACE / ↑ 跳躍　↓ 蹲下
 </p>
 </div>
 
@@ -69,6 +74,7 @@ const ctx=canvas.getContext("2d");
 
 const scoreText=document.getElementById("score");
 const bestText=document.getElementById("best");
+const difficultyText=document.getElementById("difficultyText");
 
 let player;
 let hay=[];
@@ -80,6 +86,9 @@ let frame=0;
 let speed=5;
 let running=false;
 let gameOver=false;
+let difficulty=0;
+
+const MAX_SPEED=12;
 
 let ducking=false;
 let jumpHeld=false;
@@ -105,10 +114,7 @@ const melody=[
 
 bestText.textContent=best;
 
-// =========================
 // 音效
-// =========================
-
 function tone(freq,duration=.15){
  if(!audio)return;
 
@@ -125,11 +131,11 @@ function tone(freq,duration=.15){
 
  osc.connect(gain);
  gain.connect(audio.destination);
-
  osc.start();
  osc.stop(audio.currentTime+duration);
 }
 
+// 語音
 function speak(word){
  if(!("speechSynthesis" in window))return;
 
@@ -142,11 +148,13 @@ function speak(word){
  speechSynthesis.speak(u);
 }
 
+// 音樂
 function playMusic(){
  clearInterval(musicTimer);
 
  musicTimer=setInterval(()=>{
   if(!music||!running)return;
+
   tone(melody[musicIndex],.18);
   musicIndex=(musicIndex+1)%melody.length;
  },230);
@@ -154,6 +162,7 @@ function playMusic(){
 
 document.getElementById("musicBtn").onclick=async()=>{
  if(!audio)audio=new AudioContext();
+
  await audio.resume();
 
  music=!music;
@@ -165,10 +174,7 @@ document.getElementById("musicBtn").onclick=async()=>{
  else clearInterval(musicTimer);
 };
 
-// =========================
 // 初始化
-// =========================
-
 function reset(){
  player={
   x:90,y:210,width:42,height:40,
@@ -180,6 +186,7 @@ function reset(){
 
  score=0;
  speed=5;
+ difficulty=0;
  frame=0;
 
  nextHay=55+Math.random()*55;
@@ -197,14 +204,12 @@ function reset(){
  gameOver=false;
 
  scoreText.textContent=0;
+ difficultyText.textContent="難度：簡單";
 
  if(music)playMusic();
 }
 
-// =========================
-// 跳躍系統
-// =========================
-
+// 跳躍
 function jumpStart(){
  if(!running){
   if(gameOver)reset();
@@ -215,7 +220,6 @@ function jumpStart(){
 
  player.jumping=true;
  player.velocity=-8.2;
-
  jumpHeld=true;
  jumpFrames=0;
  ducking=false;
@@ -227,7 +231,6 @@ function jumpRelease(){
  jumpHeld=false;
 }
 
-// 長按時持續增加跳躍高度
 function updateJump(){
  if(!player.jumping)return;
 
@@ -237,7 +240,6 @@ function updateJump(){
  }
 }
 
-// 蹲下時快速下降
 function fastFall(){
  if(player.jumping){
   player.velocity+=1.15;
@@ -258,10 +260,7 @@ function duckEnd(){
  ducking=false;
 }
 
-// =========================
-// 像素雞
-// =========================
-
+// 雞
 function drawChicken(){
  const x=player.x;
  let y=player.y;
@@ -280,27 +279,21 @@ function drawChicken(){
  ctx.fillRect(x+5,y+12,35,25);
  ctx.fillRect(x+10,y+5,27,30);
 
- // 頭
  ctx.fillRect(x+23,y-3,23,22);
 
- // 雞冠
  ctx.fillStyle="#ed4545";
  ctx.fillRect(x+28,y-10,7,8);
  ctx.fillRect(x+36,y-13,7,10);
 
- // 嘴巴
  ctx.fillStyle="#ff9f1c";
  ctx.fillRect(x+44,y+6,10,7);
 
- // 眼睛
  ctx.fillStyle="#222";
  ctx.fillRect(x+39,y+2,4,4);
 
- // 翅膀
  ctx.fillStyle="#e6d9b8";
  ctx.fillRect(x+12,y+17,16,10);
 
- // 腳
  if(!ducking){
   ctx.fillStyle="#f28c28";
 
@@ -320,20 +313,17 @@ function drawChicken(){
  }
 }
 
-// =========================
 // 隨機稻草堆
-// =========================
-
 function createHay(){
- // 三種大小，尺寸都控制在可跳躍範圍
+ const d=difficulty;
  const type=Math.random();
 
  let w,h;
 
- if(type<.55){
+ if(type<.55-d*.20){
   w=30+Math.random()*10;
   h=23+Math.random()*5;
- }else if(type<.85){
+ }else if(type<.85-d*.05){
   w=42+Math.random()*10;
   h=29+Math.random()*5;
  }else{
@@ -345,13 +335,14 @@ function createHay(){
   x:820,
   y:250-h,
   width:w,
-  height:h,
-  type
+  height:h
  });
 
- // 隨機間距
+ const minGap=65-d*15;
+ const maxGap=160-d*45;
+
  nextHay=frame+Math.floor(
-  65+Math.random()*95
+  minGap+Math.random()*(maxGap-minGap)
  );
 }
 
@@ -360,14 +351,12 @@ function drawHay(){
   const x=h.x;
   const y=h.y;
 
-  // 稻草底座
   ctx.fillStyle="#b77b20";
   ctx.fillRect(x,y+h.height*.4,h.width,h.height*.6);
 
   ctx.fillStyle="#e6aa37";
   ctx.fillRect(x+3,y+3,h.width-6,h.height*.6);
 
-  // 稻草紋理
   ctx.fillStyle="#ffe18a";
 
   for(let i=0;i<Math.floor(h.width/12);i++){
@@ -380,10 +369,7 @@ function drawHay(){
  });
 }
 
-// =========================
 // 像素小鳥
-// =========================
-
 function createBird(){
  birds.push({
   x:820,
@@ -399,10 +385,8 @@ function drawBirds(){
  birds.forEach(b=>{
   const x=b.x;
   const y=b.y+Math.sin(frame*.08+b.wave)*13;
-
   const wing=Math.sin(frame*.3+b.flap);
 
-  // 翅膀
   ctx.fillStyle="#4b5563";
 
   if(wing>0){
@@ -413,35 +397,27 @@ function drawBirds(){
    ctx.fillRect(x+20,y+14,10,8);
   }
 
-  // 身體
   ctx.fillStyle="#475569";
   ctx.fillRect(x+8,y+4,23,16);
 
-  // 頭
   ctx.fillStyle="#64748b";
   ctx.fillRect(x+25,y,13,13);
 
-  // 眼睛
   ctx.fillStyle="white";
   ctx.fillRect(x+33,y+3,4,4);
 
   ctx.fillStyle="#111";
   ctx.fillRect(x+35,y+4,2,2);
 
-  // 嘴巴
   ctx.fillStyle="#f59e0b";
   ctx.fillRect(x+37,y+8,8,5);
 
-  // 尾巴
   ctx.fillStyle="#334155";
   ctx.fillRect(x+2,y+7,8,5);
  });
 }
 
-// =========================
 // 彩虹
-// =========================
-
 function drawRainbow(){
  if(frame>=rainbowUntil)return;
 
@@ -462,89 +438,53 @@ function drawRainbow(){
  });
 }
 
-// =========================
-// 平滑日夜切換
-// =========================
-
+// 平滑日夜
 function mix(a,b,t){
  return Math.round(a+(b-a)*t);
 }
 
 function color(a,b,t){
- return `rgb(${mix(a[0],b[0],t)},
- ${mix(a[1],b[1],t)},
- ${mix(a[2],b[2],t)})`;
+ return `rgb(${mix(a[0],b[0],t)},${mix(a[1],b[1],t)},${mix(a[2],b[2],t)})`;
 }
 
 function drawBackground(){
- // 每 1800 幀完成一次白天黑夜循環
  const phase=(frame%1800)/1800;
+ const night=(1-Math.cos(phase*Math.PI*2))/2;
 
- // 平滑漸變
- const nightAmount=(1-Math.cos(phase*Math.PI*2))/2;
-
- const day=[142,214,255];
- const night=[20,30,65];
-
- const sky=color(day,night,nightAmount);
-
- ctx.fillStyle=sky;
+ ctx.fillStyle=color([142,214,255],[20,30,65],night);
  ctx.fillRect(0,0,800,300);
 
- // 太陽與月亮漸變移動
- const celestialX=690;
- const celestialY=55;
-
- ctx.globalAlpha=1-nightAmount;
+ ctx.globalAlpha=1-night;
  ctx.fillStyle="#ffdb58";
  ctx.beginPath();
- ctx.arc(celestialX,celestialY,20,0,Math.PI*2);
+ ctx.arc(690,55,20,0,Math.PI*2);
  ctx.fill();
 
- ctx.globalAlpha=nightAmount;
+ ctx.globalAlpha=night;
  ctx.fillStyle="#fff3b0";
  ctx.beginPath();
- ctx.arc(celestialX,celestialY,19,0,Math.PI*2);
+ ctx.arc(690,55,19,0,Math.PI*2);
  ctx.fill();
 
- ctx.globalAlpha=1;
-
- // 星星逐漸出現
- ctx.globalAlpha=nightAmount;
+ ctx.globalAlpha=night;
  ctx.fillStyle="white";
 
  for(let i=0;i<30;i++){
-  const x=(i*97+20)%800;
-  const y=(i*43+15)%120;
-  ctx.fillRect(x,y,3,3);
+  ctx.fillRect((i*97+20)%800,(i*43+15)%120,3,3);
  }
 
- ctx.globalAlpha=1;
-
- // 雲
- ctx.globalAlpha=1-nightAmount*.8;
+ ctx.globalAlpha=1-night*.8;
  ctx.fillStyle="white";
-
  ctx.fillRect(120,60,45,15);
  ctx.fillRect(140,45,30,15);
  ctx.fillRect(480,90,45,15);
 
  ctx.globalAlpha=1;
 
- // 草地
- ctx.fillStyle=color(
-  [112,199,91],
-  [30,67,48],
-  nightAmount
- );
-
+ ctx.fillStyle=color([112,199,91],[30,67,48],night);
  ctx.fillRect(0,250,800,50);
 
- ctx.fillStyle=color(
-  [57,140,67],
-  [35,87,57],
-  nightAmount
- );
+ ctx.fillStyle=color([57,140,67],[35,87,57],night);
 
  for(let i=0;i<30;i++){
   let x=(i*35-frame*speed*.5)%800;
@@ -553,10 +493,7 @@ function drawBackground(){
  }
 }
 
-// =========================
 // 碰撞
-// =========================
-
 function collision(a,b){
  const ax=a.x+5;
  const ay=a.y+(ducking?15:5);
@@ -569,19 +506,14 @@ function collision(a,b){
  ay+ah>b.y;
 }
 
-// =========================
-// 更新遊戲
-// =========================
-
+// 遊戲更新
 function update(){
  if(!running)return;
 
  frame++;
 
- // 重力
  player.velocity+=.6;
  updateJump();
-
  player.y+=player.velocity;
 
  if(player.y>=210){
@@ -591,7 +523,6 @@ function update(){
   jumpHeld=false;
  }
 
- // 隨機稻草
  if(frame>=nextHay)createHay();
 
  hay.forEach(h=>{
@@ -601,39 +532,56 @@ function update(){
 
  hay=hay.filter(h=>h.x+h.width>0);
 
- // 400 分出現小鳥
  const points=Math.floor(score/5);
 
+ // 400 分開始有鳥
  if(points>=nextBird){
   createBird();
   nextBird+=250;
  }
 
  birds.forEach(b=>{
-  b.x-=speed+1;
+  b.x-=speed+1.5;
 
   const fy=b.y+Math.sin(frame*.08+b.wave)*13;
 
-  if(collision(player,{
-   ...b,y:fy
-  }))endGame();
+  if(collision(player,{...b,y:fy}))endGame();
  });
 
  birds=birds.filter(b=>b.x+b.width>0);
 
- // 分數
+ // 計分
  score++;
+
  const current=Math.floor(score/5);
  scoreText.textContent=current;
 
- // 彩虹事件
+ // 難度增加
+ difficulty=Math.min(current/5000,1);
+
+ speed=Math.min(
+  5+Math.floor(current/2500)*1.5+difficulty*2,
+  MAX_SPEED
+ );
+
+ // 難度標籤
+ let level;
+
+ if(current<500)level="簡單";
+ else if(current<1000)level="普通";
+ else if(current<2000)level="困難";
+ else if(current<3000)level="很困難";
+ else level="極限";
+
+ difficultyText.textContent=
+ "難度："+level+"｜速度："+speed.toFixed(1);
+
+ // 彩虹
  if(current>=nextRainbow){
   rainbowUntil=frame+300;
   danceUntil=frame+300;
   nextRainbow+=500;
  }
-
- speed+=.001;
 
  if(current>best){
   best=current;
@@ -642,10 +590,7 @@ function update(){
  }
 }
 
-// =========================
-// 結束遊戲
-// =========================
-
+// 結束
 function endGame(){
  if(!running)return;
 
@@ -657,10 +602,7 @@ function endGame(){
  tone(180,.4);
 }
 
-// =========================
 // 畫面
-// =========================
-
 function draw(){
  drawBackground();
  drawRainbow();
@@ -683,7 +625,6 @@ function draw(){
   );
 
   ctx.font="17px monospace";
-
   ctx.fillText(
    gameOver?"按開始遊戲重新挑戰":"小雞正在跳舞！",
    400,150
@@ -693,10 +634,7 @@ function draw(){
  ctx.textAlign="left";
 }
 
-// =========================
-// 鍵盤控制
-// =========================
-
+// 鍵盤
 document.addEventListener("keydown",e=>{
  if(e.code==="Space"||e.code==="ArrowUp"){
   e.preventDefault();
@@ -705,25 +643,16 @@ document.addEventListener("keydown",e=>{
 
  if(e.code==="ArrowDown"){
   e.preventDefault();
-
   if(!e.repeat)duckStart();
  }
 });
 
 document.addEventListener("keyup",e=>{
- if(e.code==="Space"||e.code==="ArrowUp"){
-  jumpRelease();
- }
-
- if(e.code==="ArrowDown"){
-  duckEnd();
- }
+ if(e.code==="Space"||e.code==="ArrowUp")jumpRelease();
+ if(e.code==="ArrowDown")duckEnd();
 });
 
-// =========================
-// 手機觸控控制
-// =========================
-
+// 手機按鈕
 const jumpBtn=document.getElementById("jumpBtn");
 const duckBtn=document.getElementById("duckBtn");
 
@@ -745,13 +674,9 @@ duckBtn.addEventListener("pointerup",duckEnd);
 duckBtn.addEventListener("pointerleave",duckEnd);
 duckBtn.addEventListener("pointercancel",duckEnd);
 
-// 開始
 document.getElementById("startBtn").onclick=reset;
 
-// =========================
 // 主迴圈
-// =========================
-
 player={
  x:90,y:210,width:42,height:40,
  velocity:0,jumping:false
@@ -764,7 +689,6 @@ function loop(){
 }
 
 loop();
-
 </script>
 </body>
 </html>
